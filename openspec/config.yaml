@@ -1,0 +1,66 @@
+schema: spec-driven
+
+# --- SDD execution settings (resolved at init, 2026-11-29) ---
+sdd:
+  execution_mode: interactive
+  artifact_store: both          # OpenSpec files in repo + copy in Engram
+  delivery_strategy: ask-always
+  review_budget_lines: 400
+  chain_strategy: null          # not set by the user at init time
+
+project:
+  name: logroxcasax
+  product_name: Logroxc
+  root: G:\Development\logroxcasax
+  vcs: none                     # not a git repository yet
+
+context: |
+  Tech stack: Node.js 24.14.1, ESM ("type": "module"), Express 5.3.0, dotenv 18.0.10, pnpm 10.33.0.
+  Planned by SPECS.MD but NOT installed: MongoDB + Mongoose, JWT auth, admin/user roles.
+  Architecture: single entry file src/app.js (imports express only). No routers, models, services, or layers yet.
+  Testing: no runner, linter, type checker, or formatter installed. strict_tdd is disabled.
+  Style: ESM imports, single quotes, 2-space indent (as in existing src/app.js).
+  Language: product spec is Spanish; code, identifiers, comments, and SDD artifacts are English.
+
+testing:
+  strict_tdd: false
+  test_command: ""
+  framework: none
+  unit: false
+  integration: false
+  e2e: false
+  coverage: false
+  linter: false
+  type_checker: false
+  formatter: false
+  recommended_setup: "node:test (built-in, zero deps) + supertest for HTTP + c8 for coverage; then test_command: pnpm test"
+  enable_strict_tdd_when:
+    - "node:test + supertest are installed as devDependencies (no runner exists today)"
+    - "package.json exposes a \"test\" script that exits non-zero on failure"
+    - "at least one test file exists so RED-GREEN-REFACTOR has a target"
+
+rules:
+  proposal:
+    - Include rollback plan for risky changes
+    - State whether the change touches auth, roles, or the data model
+  specs:
+    - Use Given/When/Then for scenarios
+    - Use RFC 2119 keywords (MUST, SHALL, SHOULD, MAY)
+    - One domain per spec folder (auth, tasks, reminders, achievements, points)
+  design:
+    - Document admin vs user access decisions with rationale
+    - Include sequence diagrams for authentication and reminder scheduling
+  tasks:
+    - Group by phase, use hierarchical numbering
+    - Keep tasks completable in one session
+    - Do not add dependencies the design has not approved
+  apply:
+    - Follow existing code patterns (ESM, single quotes, 2-space indent)
+    - tdd: false           # flip to true once a test runner is installed
+    - test_command: ""
+  verify:
+    test_command: ""
+    build_command: ""
+    coverage_threshold: 0
+  archive:
+    - Warn before merging destructive deltas
