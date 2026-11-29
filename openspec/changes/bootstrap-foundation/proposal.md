@@ -2,79 +2,68 @@
 
 ## Intent
 
-`src/app.js` is 18 lines that load dotenv, call `app.listen` at import time, and export
-nothing. So no test can import it (`SyntaxError: no export named 'default'`), any import
-binds port 3000, and `node --test` (one process per file) would collide on `EADDRINUSE`.
-Splitting an app factory from a server bootstrap — `app.js` returns a configured app,
-`server.js` owns env, port, and listen — is what makes the app testable without a port.
-Touches neither auth, roles, nor the data model.
+`src/app.js` loads dotenv and calls `app.listen` at import time, exporting nothing: no test
+can import it, and any import binds port 3000 (`node --test` is one process per file →
+`EADDRINUSE`). Split an app factory from a server bootstrap. No auth, roles, or data-model impact.
 
 ## Scope
 
 ### In Scope — per file
 
-| File | Change |
+| File | Intent |
 |---|---|
-| `src/app.js` | Remove `dotenv` import, `dotenv.config()`, `PORT`, `app.listen`. Add `export default app`. Append minimal `AppError` (status + code), ONE 4-arg error middleware (`err.status ?? 500`, `err.code ?? 'INTERNAL'`, JSON body), and a path-less 404 fallback `app.use((req, res) => …)`. Keep `GET /` → `'Hello World!'`. Use `res.status(n).json(...)` only. Export `AppError` and the error middleware as named exports so the test can drive the real middleware; default export stays the app. |
-| `src/server.js` (new) | `import 'dotenv/config'` as the FIRST import, then the app. Fail fast when `PORT` is absent (clear message, non-zero exit). `app.listen`, plus a `listen` error handler (`EADDRINUSE`) that reports and exits non-zero. |
-| `package.json` | `main` → `src/server.js`; `dev` → `node --watch ./src/server.js`; add `start` → `node ./src/server.js`; add `test` → `node --test`; add devDependency `supertest@^7`. |
-| `.env.example` (new) | `PORT`, `MONGO_URI`, `JWT_SECRET` placeholders, no real values. Not enforced at startup — nothing consumes them yet. |
-| `test/app.test.js` (new) | `GET /` → 200; unknown route → 404; `AppError` → its own status. supertest drives the app object; no port. |
-| `openspec/project.md` | Correct stale claims: git repo exists (1 commit), `mongoose`/`bcrypt` installed but unused, entry point now `src/server.js`. |
+| `src/app.js` | Remove dotenv, `PORT`, `listen`; add `export default app`, `AppError` (status+code), one 4-arg error middleware (`err.status ?? 500`, `err.code ?? 'INTERNAL'`), path-less 404 `app.use`; keep `GET /` → `'Hello World!'`; always `res.status(n).json(...)`. |
+| `src/server.js` (new) | `import 'dotenv/config'` first; fail fast on missing `PORT`; `app.listen` + `EADDRINUSE` handler. |
+| `package.json` | `main` → `src/server.js`; `dev` → `node --watch ./src/server.js`; add `start` (`node ./src/server.js`), `test` (`node --test`); devDep `supertest@^7`. |
+| `.env.example` (new) | `PORT`, `MONGO_URI`, `JWT_SECRET` placeholders; not enforced at startup. |
+| `test/app.test.js` (new) | `GET /` 200, unknown 404, `AppError` → its status; supertest, no port. |
+| `openspec/project.md` | Fix stale claims: git repo exists, mongoose/bcrypt installed (unused), entry point `src/server.js`. |
 
-**dotenv form, precisely:** `import 'dotenv/config'` (verified against dotenv 18.0.10) loads
-`.env` and prints **no** banner — the `config` subpath defaults to `quiet: true`. Neither
-`dotenv.config({ quiet: true })` nor `DOTENV_CONFIG_QUIET` is needed. `.env` is read from
-`process.cwd()`, so the server runs from the repo root (all scripts do).
+`import 'dotenv/config'` (dotenv 18.0.10) loads `.env` without a banner — that subpath defaults
+to `quiet: true`, so `DOTENV_CONFIG_QUIET` is unnecessary. It reads `cwd`, so scripts run from
+the repo root.
 
 ### Out of Scope
 
-Auth, JWT, bcrypt usage, Mongoose models/connection, domain logic (tasks, reminders,
-achievements, points), linting, TypeScript, Docker, CI pipelines, coverage tooling (`c8`
-rejected; Node's native `--experimental-test-coverage` exists but is not wired here), and the
-`openspec/config.yaml` strict-TDD flip.
+Auth, JWT, bcrypt, Mongoose models/connection, domain logic (tasks, reminders, achievements,
+points), linting, TypeScript, Docker, CI, coverage tooling (`c8` rejected; native
+`--experimental-test-coverage` not wired), `config.yaml` strict-TDD flip.
 
 ## Capabilities
 
-### New Capabilities
-- `http-foundation`: observable HTTP bootstrap contract — root route 200, unknown route 404 JSON, thrown/`AppError` mapped to status + code JSON.
-
-### Modified Capabilities
-- None.
+- **New** `http-foundation`: root 200, unknown route 404 JSON, thrown/`AppError` → status + code JSON.
+- **Modified**: None.
 
 ## Alternatives Rejected
 
-- **vitest** — duplicates Node 24's built-in runner, needs config, large dependency tree.
-- **`src/config/env.js`** — validates exactly one variable now; promote it in the change that first *requires* `MONGO_URI`.
-- **`c8`** — user-rejected; the native coverage flag needs no dependency.
-- **Keeping `listen` in `app.js`** — unimportable by tests; binds a real port per test file.
-- **`app.use('*')` for 404** — throws in Express 5 (path-to-regexp v8); path-less `app.use` is the fix.
+- vitest — duplicates Node 24's runner, needs config.
+- `src/config/env.js` — validates one variable; promote when `MONGO_URI` is required.
+- `c8` — user-rejected; the native flag adds no dependency.
+- `listen` in `app.js` — unimportable, binds a port per test file.
+- `app.use('*')` — throws in Express 5.
 
 ## Risks
 
 | Risk | Likelihood | Mitigation |
 |---|---|---|
-| `dev` left pointing at `app.js` → process serves nothing | High if missed | Same-commit `package.json` edit; boot check in success criteria |
-| ESM hoisting hides env from later imports | Med | `import 'dotenv/config'` first; no body-level `config()` |
-| A test imports `server.js` → real port bound | Med | Only `app.js` is imported in tests |
-| `*.spec.js` silently skipped by `node --test` | Med | All test files named `*.test.js` |
-| Unused `mongoose`/`bcrypt` break installs | Low | Touch neither; never rebuild native bcrypt |
-| Stale `openspec/project.md` misleads later phases | Med | Corrected in this change |
-| PORT-missing fail-fast path has no unit test | Low | Manual boot check, listed below |
+| `dev` still targets `app.js` → serves nothing | High | Same-commit edit; boot check |
+| ESM hoisting hides env | Med | `dotenv/config` first |
+| Test imports `server.js` → real port | Med | Tests import only `app.js` |
+| `*.spec.js` silently skipped | Med | All tests `*.test.js` |
+| Unused mongoose/bcrypt break installs | Low | Touch neither; no bcrypt rebuild |
 
 ## Rollback
 
-Pure refactor of an 18-line file with no users, no data, no migrations: `git checkout -- src/app.js package.json openspec/project.md && git clean -fd src test .env.example` (or a plain `git checkout .` plus removing the three new paths), then `pnpm install --frozen-lockfile` to drop `supertest`.
+`git checkout -- src/app.js package.json openspec/project.md && git clean -fd src test .env.example`
+— no users, data, or migrations.
 
 ## Dependencies
 
-- `supertest@^7` — dev only. No runtime dependency added.
-
+`supertest@^7`, dev only. No runtime dependency added.
 ## Success Criteria
 
-- [ ] `pnpm test` exits 0 with at least 3 passing tests.
-- [ ] `import('./src/app.js')` resolves a function, binds no port, and emits no dotenv banner.
-- [ ] `pnpm dev` and `pnpm start` both serve `GET /` → 200.
-- [ ] `GET /nope` → 404 with a JSON body.
-- [ ] Missing `PORT` → clear message and non-zero exit.
-- [ ] `src/app.js` contains no `listen` and no `dotenv`; `package.json` `main` is `src/server.js`.
+- [ ] `pnpm test` exits 0, ≥3 tests pass.
+- [ ] Importing `src/app.js` yields a function, binds no port, no dotenv banner.
+- [ ] `pnpm dev` and `pnpm start` serve `GET /` → 200; `GET /nope` → 404 JSON.
+- [ ] Missing `PORT` → clear message, non-zero exit.
+- [ ] No `listen`/`dotenv` in `src/app.js`; `main` = `src/server.js`.
